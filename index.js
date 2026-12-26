@@ -10,16 +10,18 @@ const DEFAULTS = {
   view: 96_000, // bytes of memory put in the context by a compaction
   compactAt: 150_000, // tokens of context past which an idle chat compacts; 0 leaves it to OpenCode
   wait: 120_000, // most ms a compaction waits for missing summaries
+  search: 3, // most memory_search calls per user message; false removes the tool
 }
 
-const header = (count) => `This chat never ends. Below is your memory of all ${count} messages so far, oldest first, one line each:
+const header = (count, searches) => `This chat never ends. Below is your memory of all ${count} messages so far, oldest first, one line each:
 
   id+n|text   the n messages from id on, summarized
 
 Recent lines cover one message; older lines cover more. Nothing is lost: ${ZOOM}({ id, n }) opens line id+n into
 the two lines it was made from, and ${ZOOM}({ id, n: 1 }) returns message id whole. When a detail matters and a
-line only hints at it, zoom in before answering instead of guessing or saying you don't remember.
-If no line points to it, ${SEARCH}({ pattern }) finds exact text in the original messages. Use it sparingly.`
+line only hints at it, zoom in before answering instead of guessing or saying you don't remember.${searches > 0 ? `
+Only when zooming failed, or no line gives you a place to zoom, ${SEARCH}({ pattern }) finds a keyword in the original
+messages: an exact name, number, path or error. It is limited to ${searches} per user message.` : ""}`
 
 const toolText = (state) => {
   const content = (state.content ?? []).map((item) => item.type === "text" ? item.text : `[${item.mime} ${item.name ?? "file"}]`)
@@ -60,6 +62,7 @@ export default {
   id: "forever",
   async setup(ctx) {
     const options = { ...DEFAULTS, ...ctx.options }
+    if (options.search === true) options.search = DEFAULTS.search
     const dir = options.dir ?? path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "opencode-forever")
     const compactor = options.model ? modelRef(options.model) : undefined
     const memories = new Map()
@@ -89,6 +92,15 @@ export default {
       return messages
     }
 
+    /** Counts a search against the current user message; false once its limit is reached. */
+    const searched = new Map()
+    const maySearch = async (sessionID) => {
+      const turn = (await ctx.session.context({ sessionID })).findLast((message) => message.type === "user")?.id
+      let spent = searched.get(sessionID)
+      if (spent?.turn !== turn) searched.set(sessionID, spent = { turn, count: 0 })
+      return ++spent.count <= options.search
+    }
+
     const warn = (what) => (error) => console.warn(`opencode-forever: ${what}: ${String(error)}`)
 
     await ctx.tool.transform((editor) => {
@@ -113,11 +125,11 @@ export default {
       })
       editor.add({
         name: SEARCH,
-        description: "Search the full original text of this chat, every message ever sent and tool output included, with a regular expression, like rg. A last resort: use it only for something said or done earlier that is not in your context and that no memory line points to, such as an exact error, name or path. Try memory_zoom first, make the pattern specific, and don't repeat searches with small variations. Not for searching files. Returns matching lines with message ids, newest first; memory_zoom with n: 1 opens one.",
+        description: `Find a keyword in the original messages of this chat, tool output included. Use it only after ${ZOOM} failed to find what you need, or when no memory line gives you a place to zoom. Never use it first, for anything already in your context, to get an overview, or to search files. Search for keywords only: one distinctive name, number, path or error code, not a question, a sentence or a common word. Limited to ${options.search} calls per user message. Returns matching lines with message ids, newest first; ${ZOOM} with n: 1 opens one.`,
         input: {
           type: "object",
           properties: {
-            pattern: { type: "string", minLength: 1, description: "JavaScript regular expression, matched line by line; ignores case unless it has a capital" },
+            pattern: { type: "string", minLength: 1, description: "The keyword, or alternatives as a|b. A JavaScript regular expression matched line by line; ignores case unless it has a capital" },
             before: { type: "integer", minimum: 0, description: "Only messages before this id, to continue an earlier search" },
           },
           required: ["pattern"],
@@ -126,7 +138,11 @@ export default {
         options: { codemode: false },
         execute: async (input, context) => {
           const memory = await open(context.sessionID)
-          return { content: memory ? await memory.search(input.pattern, input.before, context.signal) : "This session has no long-term memory." }
+          if (!memory) return { content: "This session has no long-term memory." }
+          if (!(await maySearch(context.sessionID))) {
+            return { content: `Not searched: the limit of ${options.search} searches for this user message is used up. Use ${ZOOM}, or say what you could not find.` }
+          }
+          return { content: await memory.search(input.pattern, input.before, context.signal) }
         },
       })
     })
@@ -143,8 +159,8 @@ export default {
     })
 
     await ctx.session.hook("context", async (event) => {
-      if (await open(event.sessionID)) return
-      for (const tool of TOOLS) delete event.tools[tool]
+      const hidden = !(await open(event.sessionID)) ? TOOLS : options.search > 0 ? [] : [SEARCH]
+      for (const tool of hidden) delete event.tools[tool]
     })
 
     await ctx.session.hook("experimental.idle", async (event) => {
@@ -171,7 +187,7 @@ export default {
       const view = memory.view(options.view)
       // With most summaries missing the view can't shrink; OpenCode's own summary is better than an oversized one.
       if (!view || Buffer.byteLength(view) > 2 * options.view) return
-      event.result = { summary: `\`\`\`${fence}\n${header(memory.count)}\n\n${view}\n\`\`\`` }
+      event.result = { summary: `\`\`\`${fence}\n${header(memory.count, options.search)}\n\n${view}\n\`\`\`` }
     })
   },
 }

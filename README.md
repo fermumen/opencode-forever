@@ -18,8 +18,9 @@ tree: recent messages one line each, older ones under broader lines. The agent h
 tools to get back what a line leaves out:
 
 - `memory_zoom` opens any line, down to the original message.
-- `memory_search` finds a regular expression in the original messages, like `rg`. The
-  agent is told to use it sparingly, when no line points to what it needs.
+- `memory_search` finds a keyword or regular expression in the original messages, like
+  `rg`. It is a fallback for when zooming fails or no line gives a place to zoom, and is
+  limited to 3 calls per user message. Optional: `search: false` turns it off.
 
 **Status:** experimental. Developed against OpenCode 2.4.5, on its experimental plugin
 APIs, and tested with a scripted model only: how good the summaries are with real models
@@ -83,6 +84,8 @@ To skip the picker, type the choice, or use the command palette:
   keeps calls cheap on models with huge windows. 0 leaves it to OpenCode.
 - `view` (96000): bytes of memory shown after a compaction, about 25k tokens.
 - `wait` (120000): most milliseconds a compaction waits for missing summaries.
+- `search` (3): most `memory_search` calls per user message. `false` removes the tool, so
+  the agent can only zoom, as in UniiChat.
 - `dir` (`~/.local/share/opencode-forever`): where memories live.
 
 ## How it works
