@@ -2,7 +2,7 @@ import { afterEach, expect, test } from "bun:test"
 import * as fs from "node:fs"
 import * as os from "node:os"
 import * as path from "node:path"
-import { detail, modelRef, parse, readView } from "./marker.js"
+import { detail, modelRef, readView } from "./marker.js"
 import { Memory, NODE } from "./memory.js"
 
 const dirs = []
@@ -104,14 +104,7 @@ test("a view is read back, and its detail grows towards the newest messages", as
   expect(detail([{ id: 0, n: 1 }], 5)).toBe("█████")
 })
 
-test("/forever arguments", () => {
-  expect(parse()).toEqual({ scope: undefined, pick: false, model: undefined })
-  expect(parse(" here ")).toEqual({ scope: "here", pick: false, model: undefined })
-  expect(parse("global")).toEqual({ scope: "global", pick: false, model: undefined })
-  expect(parse("model")).toEqual({ scope: undefined, pick: true, model: undefined })
-  expect(parse("here model a/b/c#low")).toEqual({ scope: "here", pick: true, model: "a/b/c#low" })
-  expect(() => parse("heer")).toThrow("use /forever")
-  expect(() => parse("model a/b c")).toThrow("use /forever")
+test("summary model names", () => {
   expect(modelRef("a/b/c#low")).toEqual({ providerID: "a", id: "b/c", variant: "low" })
   expect(() => modelRef("nope")).toThrow("provider/model")
 })

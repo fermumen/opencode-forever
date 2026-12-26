@@ -33,27 +33,19 @@ untested.
 opencode plugin add github:fermumen/opencode-forever
 ```
 
-Then set a cheap model for the summaries, in `~/.config/opencode/opencode.json`:
-
-```jsonc
-{
-  "plugins": [
-    {
-      "package": "github:fermumen/opencode-forever",
-      "options": { "model": "provider/cheap-model" }
-    }
-  ]
-}
-```
-
 Reopen the TUI and run `/forever`. The global chat works in the folder where it was
 created, and opens from any other.
 
-## Command
+## The /forever menu
 
-`/forever` opens a picker with the global chat, this project's chat and those of other
-projects. Enter opens the highlighted one, creating it if it is new. Ctrl+T picks the
-model that writes its summaries, from the next summary on.
+`/forever` opens a menu, with no arguments to learn:
+
+- **Open**: the global chat, this project's chat and those of other projects.
+- **Change summary model**: the model that writes each chat's memory. Change it at any
+  time, also in the middle of a chat; it applies from the next summary on.
+
+A new chat first asks for its summary model. There is no default, because summaries are
+many small calls (a long message costs about two): pick a cheap model.
 
 A strip above the prompt marks a forever chat, with its project and summary model, and its
 title starts with ∞.
@@ -67,19 +59,8 @@ line and your latest one. The agent gets every line, not the card.
 A project's chat has its own memory. A git repository is one project, subfolders and
 worktrees included; elsewhere, each folder is one.
 
-To skip the picker, type the choice, or use the command palette:
-
-- `/forever global` or `/forever here`: open that chat.
-- `/forever model`: pick the summary model of the forever chat on screen, or else of the
-  global one. `/forever model provider/model#variant` sets it; `/forever model default`
-  goes back to the `model` option below.
-- `/forever here model ...`: the same for this project's chat.
-
 ## Options
 
-- `model`: writes the summaries, as `provider/model#variant`. **Set a cheap one**: a long
-  message costs about two small calls. Default: the chat's own model. `/forever model`
-  overrides it for one chat.
 - `compactAt` (150000): compact once an idle chat's context passes this many tokens. It
   keeps calls cheap on models with huge windows. 0 leaves it to OpenCode.
 - `view` (96000): bytes of memory shown after a compaction, about 25k tokens.
@@ -102,21 +83,21 @@ To skip the picker, type the choice, or use the command palette:
 
 ## Limits
 
-- Message text sent to the summarizer goes to the `model` provider, tool output included.
+- Message text sent to the summarizer goes to the summary model's provider, tool output included.
   The log holds tool output in plain text too.
 - Images and reasoning are not kept, only that a file was attached.
-- A project's chat is found by the project's path. After moving the folder, `/forever here`
-  starts a new one; the old one stays in the session list.
+- A project's chat is found by the project's path. After moving the folder, `/forever`
+  offers a new one; the old one stays in the session list.
 - Reverted messages stay in memory.
 - Past sessions can't be imported.
 - Search reads the whole log, with no index, and a pathological regular expression can
-  stall the OpenCode server. "Sparingly" is an instruction, not an enforced limit.
+  stall the OpenCode server.
 - `experimental.model.resolve`, `experimental.idle` and `experimental.generate` are experimental OpenCode APIs.
 
 ## Tests
 
-`bun test` covers the tree, its files and failures, and the command's arguments, not the
-hooks or the UI.
+`bun test` covers the tree, its files and failures, and the server hooks against a fake
+OpenCode, not the UI.
 
 ## Credits and license
 

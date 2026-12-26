@@ -3,7 +3,7 @@
 export const marker = "forever"
 /** The project folder a chat belongs to; missing on the global one. */
 export const projectKey = "foreverProject"
-/** The model that writes a chat's summaries, as provider/model#variant; missing to use the default. */
+/** The model that writes a chat's summaries, as provider/model#variant. */
 export const modelKey = "foreverModel"
 
 export const isForever = (session) => session.metadata?.[marker] === session.id
@@ -29,15 +29,4 @@ export const detail = (lines, width) => {
     const { n } = lines.find((line) => id < line.id + line.n)
     return n === 1 ? "█" : n <= 4 ? "▆" : n <= 32 ? "▄" : "▂"
   }).join("")
-}
-
-/** Reads the arguments of /forever: [global | here] [model [provider/model#variant | default]]. */
-export const parse = (input = "") => {
-  const words = input.trim().split(/\s+/).filter(Boolean)
-  const scope = words[0] === "here" || words[0] === "global" ? words.shift() : undefined
-  const pick = words[0] === "model"
-  if (pick) words.shift()
-  const model = pick ? words.shift() : undefined
-  if (words.length > 0) throw new Error("use /forever [global | here] [model [provider/model#variant | default]]")
-  return { scope, pick, model }
 }

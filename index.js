@@ -64,7 +64,6 @@ export default {
     const options = { ...DEFAULTS, ...ctx.options }
     if (options.search === true) options.search = DEFAULTS.search
     const dir = options.dir ?? path.join(process.env.XDG_DATA_HOME || path.join(os.homedir(), ".local", "share"), "opencode-forever")
-    const compactor = options.model ? modelRef(options.model) : undefined
     const memories = new Map()
 
     /** The memory of a forever session; undefined for any other. */
@@ -76,10 +75,12 @@ export default {
         memory = new Memory(path.join(dir, sessionID))
         memories.set(sessionID, memory)
       }
+      // Never falls back to the chat's own model: summaries are many calls, so the user picks what they cost.
       const chosen = session.metadata[modelKey]
-      const model = chosen ? modelRef(chosen) : compactor ?? session.model
-      memory.summarize = async (prompt) =>
-        (await ctx.experimental.generate.text({ prompt, ...(model ? { model } : {}) })).text
+      memory.summarize = async (prompt) => {
+        if (!chosen) throw new Error("no summary model chosen, pick one with /forever")
+        return (await ctx.experimental.generate.text({ prompt, model: modelRef(chosen) })).text
+      }
       return memory
     }
 

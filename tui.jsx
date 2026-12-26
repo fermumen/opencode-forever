@@ -1,9 +1,8 @@
 import * as path from "node:path"
 import { StyledText, TextRenderable, bold, fg } from "@opentui/core"
 import { Show } from "solid-js"
-import { detail, fence, isForever, marker, modelKey, modelRef, parse, projectKey, readView } from "./marker.js"
+import { detail, fence, isForever, marker, modelKey, projectKey, readView } from "./marker.js"
 
-const DEFAULT = "default"
 const GLOBAL = ""
 
 const price = (model) => {
@@ -52,7 +51,7 @@ const Strip = (props) => {
             <text fg={theme.hue.accent[200]} flexShrink={0}>
               <b>∞ forever</b> · {project() ? path.basename(project()) : "global"}
             </text>
-            <text fg={theme.text.muted} wrapMode="none">memory: {session().metadata[modelKey] ?? "default model"}</text>
+            <text fg={theme.text.muted} wrapMode="none">memory: {session().metadata[modelKey] ?? "no model, choose one in /forever"}</text>
           </box>
         )
       }}
@@ -89,62 +88,51 @@ export default {
       return isForever(session) ? session : undefined
     }
 
-    const create = async (project, directory) => {
+    const create = async (project, directory, model) => {
       const title = project === GLOBAL ? "∞ Forever" : `∞ ${path.basename(project)}`
       const session = await client.session.create({ title, location: { directory } })
-      const metadata = { ...session.metadata, [marker]: session.id, ...(project === GLOBAL ? {} : { [projectKey]: project }) }
+      const metadata = {
+        ...session.metadata,
+        [marker]: session.id,
+        [modelKey]: model,
+        ...(project === GLOBAL ? {} : { [projectKey]: project }),
+      }
       await client.session.update({ sessionID: session.id, metadata })
       return { ...session, metadata }
     }
 
-    /** The summary model given or picked: provider/model#variant, "default", or undefined when cancelled. */
-    const choose = async (given, selected) => {
-      if (given === DEFAULT) return DEFAULT
-      const models = (await client.model.list({ location: location() })).data
-      if (given) {
-        const ref = modelRef(given)
-        const model = models.find((model) => model.providerID === ref.providerID && model.id === ref.id)
-        if (!model) throw new Error(`no model ${ref.providerID}/${ref.id} is available here`)
-        if (ref.variant && !model.variants.some((variant) => variant.id === ref.variant)) {
-          const known = model.variants.map((variant) => variant.id).join(", ")
-          throw new Error(`${ref.providerID}/${ref.id} has no variant "${ref.variant}"${known ? `, only ${known}` : ""}`)
-        }
-        return given
-      }
-      const [base, effort] = selected?.split("#") ?? []
+    /** Asks for the summary model of a chat: provider/model#variant, or undefined when cancelled. */
+    const choose = async (name, selected) => {
+      const models = (await client.model.list({ location: location() })).data.filter((model) => model.status !== "deprecated")
+      if (models.length === 0) throw new Error("no models are available; connect a provider first")
+      const [base, effort = ""] = selected?.split("#") ?? []
       const id = await ui.dialog.select({
-        title: "Model that writes this chat's memory",
-        placeholder: "Search models",
-        current: base ?? DEFAULT,
-        options: [
-          { title: "Default", value: DEFAULT, description: "the plugin's model option, or the chat's own model" },
-          ...models.filter((model) => model.status !== "deprecated").map((model) => ({
-            title: model.name,
-            value: `${model.providerID}/${model.id}`,
-            description: model.providerID,
-            footer: price(model),
-          })),
-        ],
+        title: `Summary model: ${name}`,
+        placeholder: "Search models; a cheap one is enough",
+        current: base,
+        options: models.map((model) => ({
+          title: model.name,
+          value: `${model.providerID}/${model.id}`,
+          description: model.providerID,
+          footer: price(model),
+        })),
       })
-      if (!id || id === DEFAULT) return id
+      if (id === undefined) return
       const { variants } = models.find((model) => `${model.providerID}/${model.id}` === id)
       if (variants.length === 0) return id
       const variant = await ui.dialog.select({
         title: "Effort",
-        current: id === base ? effort ?? DEFAULT : DEFAULT,
-        options: [DEFAULT, ...variants.map((variant) => variant.id)].map((value) => ({ title: value, value })),
+        current: id === base ? effort : "",
+        options: [{ title: "model's default", value: "" }, ...variants.map(({ id }) => ({ title: id, value: id }))],
       })
-      if (!variant) return
-      return variant === DEFAULT ? id : `${id}#${variant}`
+      if (variant === undefined) return
+      return variant ? `${id}#${variant}` : id
     }
 
     const setModel = async (session, model) => {
-      const { [modelKey]: _, ...metadata } = session.metadata
-      await client.session.update({
-        sessionID: session.id,
-        metadata: model === DEFAULT ? metadata : { ...metadata, [modelKey]: model },
-      })
-      ui.toast.show({ message: `Summary model for "${session.title ?? "Forever"}": ${model}`, variant: "success" })
+      const metadata = { ...session.metadata, [modelKey]: model }
+      await client.session.update({ sessionID: session.id, metadata })
+      return { ...session, metadata }
     }
 
     const show = async (session) => {
@@ -153,65 +141,54 @@ export default {
       else ui.router.navigate({ type: "session", sessionID: session.id })
     }
 
-    /** Lists the chats until one is opened or the dialog is closed. */
-    const picker = async (here) => {
-      let selected
+    /** The /forever menu: opens chats and changes their summary models, until one is opened or it is closed. */
+    const menu = async () => {
+      const here = (await client.location.get({ location: location() })).project
+      const onScreen = await current()
+      const open = onScreen?.metadata[projectKey] ?? GLOBAL
+      const name = (project) => project === GLOBAL ? "Global" : path.basename(project)
+      let selected = { project: open, edit: false }
       while (true) {
         const chats = await list()
-        selected ??= (await current())?.metadata[projectKey] ?? GLOBAL
-        const option = (project, title, category) => {
-          const session = chats.get(project)
-          return {
-            title,
-            value: project,
-            category,
-            description: session ? (project === GLOBAL ? "one chat for every folder" : ui.format.path(project)) : "new",
-            footer: session?.metadata[modelKey] ?? "default model",
-          }
-        }
-        let edit = false
-        const project = await new Promise((resolve, reject) => {
-          ui.dialog.select({
-            title: "Forever chats",
-            placeholder: "Search chats",
-            current: selected,
-            options: [
-              option(GLOBAL, "Global", "Open"),
-              option(here.canonical, `This project: ${path.basename(here.canonical)}`, "Open"),
-              ...[...chats.keys()].filter((project) => project !== GLOBAL && project !== here.canonical)
-                .map((project) => option(project, path.basename(project), "Other projects")),
-            ],
-            actions: [{
-              bind: "ctrl+t",
-              title: "summary model",
-              onTrigger: (project) => {
-                edit = true
-                resolve(project)
-              },
-            }],
-          }).then(resolve, reject)
+        const chat = (project, title, category) => ({
+          title,
+          value: { project, edit: false },
+          category,
+          description: !chats.has(project) ? "new, needs a model" : project === GLOBAL ? "one chat for every folder" : ui.format.path(project),
         })
-        if (project === undefined) return
-        const session = chats.get(project)
-        const make = () => create(project, project === here.canonical ? here.directory : location().directory)
-        if (!edit) return show(session ?? (await make()))
-        const model = await choose(undefined, session?.metadata[modelKey])
-        if (model) await setModel(session ?? (await make()), model)
-        selected = project
+        const others = [...chats.keys()].filter((project) => project !== GLOBAL && project !== here.canonical)
+        // The chat on screen comes first. New chats ask for their model when opened.
+        const models = [...new Set([open, GLOBAL, here.canonical, ...others])].filter((project) => chats.has(project))
+        const picked = await ui.dialog.select({
+          title: "Forever chats",
+          placeholder: "Search",
+          current: selected,
+          options: [
+            chat(GLOBAL, "Global", "Open"),
+            chat(here.canonical, `This project: ${name(here.canonical)}`, "Open"),
+            ...others.map((project) => chat(project, name(project), "Open")),
+            ...models.map((project) => ({
+              title: name(project),
+              value: { project, edit: true },
+              category: "Change summary model",
+              description: chats.get(project).metadata[modelKey] ?? "not chosen",
+            })),
+          ],
+        })
+        if (!picked) return
+        selected = picked
+        const { project, edit } = picked
+        let session = chats.get(project)
+        if (edit || !session?.metadata[modelKey]) {
+          const model = await choose(name(project), session?.metadata[modelKey])
+          if (!model) continue
+          session = session
+            ? await setModel(session, model)
+            : await create(project, project === here.canonical ? here.directory : location().directory, model)
+        }
+        if (!edit) return show(session)
+        if (session.id === onScreen?.id) return // its strip shows the new model
       }
-    }
-
-    const run = async (input) => {
-      const { scope, pick, model: given } = parse(input)
-      const here = (await client.location.get({ location: location() })).project
-      if (!scope && !pick) return picker(here)
-      const project = scope === "here" ? here.canonical : GLOBAL
-      let session = (scope ? undefined : await current()) ?? (await list()).get(project)
-      const model = pick ? await choose(given, session?.metadata[modelKey]) : undefined
-      if (pick && !model) return
-      session ??= await create(project, scope === "here" ? here.directory : location().directory)
-      if (model) await setModel(session, model)
-      await show(session)
     }
 
     context.markdown.registerCodeBlockRenderer(fence, (block, render) => {
@@ -225,25 +202,19 @@ export default {
     return ui.slot({
       append: "app",
       render: () => {
-        const command = (id, title, description, input, slash) => ({
-          id,
-          title,
-          description,
-          group: "Session",
-          palette: true,
-          ...(slash ? { slash } : {}),
-          run: (typed) => run(input ?? typed).catch((error) => {
-            ui.toast.show({ message: `Forever chat: ${error?.message ?? String(error)}`, variant: "error" })
-          }),
-        })
         context.keymap.layer(() => ({
           mode: "global",
-          commands: [
-            command("forever.open", "Forever chats", "Pick a chat that never ends, or its summary model", undefined, { name: "forever", arguments: true }),
-            command("forever.global", "Open the global forever chat", "One chat for every folder", "global"),
-            command("forever.here", "Open this project's forever chat", "A separate chat and memory for this project", "here"),
-            command("forever.model", "Choose the forever chat's summary model", "For the open forever chat, or the global one", "model"),
-          ],
+          commands: [{
+            id: "forever.open",
+            title: "Forever chats",
+            description: "Open a chat that never ends, or change its summary model",
+            group: "Session",
+            palette: true,
+            slash: { name: "forever" },
+            run: () => menu().catch((error) => {
+              ui.toast.show({ message: `Forever chat: ${error?.message ?? String(error)}`, variant: "error" })
+            }),
+          }],
         }))
         return null
       },
