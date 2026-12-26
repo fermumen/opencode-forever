@@ -1,0 +1,24 @@
+{
+  "name": "opencode-forever",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "An OpenCode chat that never ends, with UniiChat's zoomable memory tree.",
+  "license": "Apache-2.0",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/fermumen/opencode-forever.git"
+  },
+  "files": [
+    "*.js",
+    "*.jsx",
+    "!*.test.js",
+    "NOTICE"
+  ],
+  "scripts": {
+    "test": "bun test"
+  },
+  "exports": {
+    ".": "./index.js",
+    "./tui": "./tui.jsx"
+  }
+}

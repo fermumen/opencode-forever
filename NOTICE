@@ -1,0 +1,19 @@
+opencode-forever
+Copyright 2026 Fernando Munoz Mendez
+
+This project is derived from UniiChat by Victor Taelin
+https://github.com/VictorTaelin/uniichat
+Copyright 2026 Higher Order Company
+Licensed under the Apache License, Version 2.0
+
+Taken from UniiChat: the idea of one permanent chat, the binary tree of
+one-line summaries that stands in for the whole history, the "id+n|text" line
+format, the zoom tool, the view whose detail fades with age, and parts of the
+naming and prompt wording.
+
+Changed: the memory was rewritten in JavaScript, and simplified, as an OpenCode
+plugin (memory.js). OpenCode's hooks, the search tool, the project chats and the
+terminal interface were added.
+
+This project is not affiliated with or endorsed by Victor Taelin or Higher
+Order Company.
